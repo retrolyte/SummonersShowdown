@@ -1,0 +1,17 @@
+// An ear as one surface: a rolled rim, a groove, the inner fold, a deep bowl, the small flap in front of the hole, and a lobe. Drawn flat as [back, up], then stood on the side of the head.
+//   const { onEar, ear } = createEar({ at: [.362, 7.125, .135], turn: 34 });
+//   [...ear(), ...mirror(ear())]          the left one, then both. onEar(u, v, h) is a spot on it, for an earring
+import { V, clamp, grid, mix, smooth } from 'retros/three/kit.js';
+import { curve, leaf } from 'retros/three/forms.js';
+import { solid } from 'retros/three/trim.js';
+const { min, max, sin, cos, hypot, PI } = Math, D = PI / 180;
+const EARRAW = curve([[.0, .06], [.004, .108], [.034, .146], [.078, .152], [.118, .124], [.136, .07], [.13, .012], [.108, -.036], [.084, -.078], [.062, -.118], [.03, -.134], [.004, -.112], [-.004, -.06], [-.004, 0], [.0, .06]].map(p => [...p, 0])), EARS = Array.from({ length: 144 }, (_, k) => { const o = V(); for (let i = -3; i <= 3; i++) o.add(EARRAW.getPoint((k / 144 + i * .014 + 1) % 1)); return o.divideScalar(7); }), EARLINE = { getPoint: a => EARS[Math.round(a * 144) % 144] };
+const bump = (d, w) => Math.exp(-(d * d) / (w * w)), relief = (s, u, v) => { const back = smooth(-.01, .04, u + max(0, v - .06) * .8), low = smooth(-.05, -.1, v), rim = .03 * bump(s - .86, .11) * back * (1 - low), fold = .02 * bump(hypot((u - .066) * 1.05, (v - .02) * .72) - .05, .013) * smooth(.045, .07, u) * (1 - low), bowl = -.032 * bump(hypot(u - .044, (v + .012) * .7), .034), flap = .026 * bump(hypot(u - .008, (v + .012) * .8), .016), knob = .014 * bump(hypot(u - .062, v + .062), .014), lobe = .012 * low * (1 - s * s); return .026 + rim + fold + bowl + flap + knob + lobe; };
+const earAt = (a, s) => { const e = EARLINE.getPoint(a), u = mix(.055, e.x, s), v = mix(.0, e.y, s); return [u, v, relief(s, u, v)]; };
+// at: the front of the ear, on the side of the head. turn: how far it stands out, lean: how far it tips back, in degrees. c and fold: material names
+export function createEar({ at = [.362, 7.125, .135], turn = 34, lean = 8, size = 1.06, c = 'skin', fold = 'fold' } = {}) {
+  const tn = turn * D, ln = lean * D, onEar = (u, v, h) => { const a = (u * cos(ln) + v * sin(ln)) * size, b = (v * cos(ln) - u * sin(ln)) * size, o = h * size; return [at[0] + a * sin(tn) + o * cos(tn), at[1] + b, at[2] - a * cos(tn) + o * sin(tn)]; };
+  const ear = () => { const N = 34, B = 8, body = solid(grid(72, N + B, (a, t) => { const j = Math.round(t * (N + B)); if (j <= N) { const s = j / N, [u, v, h] = earAt(a, min(.999, s)); return onEar(u, v, h * mix(1, .45, smooth(.93, 1, s))); } const k = (j - N) / B, [u, v] = earAt(a, 1 - .75 * k); return onEar(u, v, -.05 * sin(k * PI / 2)); }, c, { close: 1 }));
+    const shade = (pts, w, c) => { const k = curve(pts.map(q => [...q, 0])); return leaf((s, t) => { const q = k.getPoint(t), g = k.getTangent(t), o = (s - .5) * w * sin(PI * clamp(t, .02, .98)) ** .6, u = q.x - g.y * o, v = q.y + g.x * o; let hi = 1, lo = 0; const d = hypot(u - .055, v); let best = 1, bd = 9; for (let i = 0; i < 72; i++) { const e = EARLINE.getPoint(i / 72), x = e.x - .055, y = e.y, l = hypot(x, y), m = 1 - (x * (u - .055) + y * v) / (l * d + 1e-6); if (m < bd) { bd = m; best = l; } } return onEar(u, v, relief(min(1, d / best), u, v) + .0015); }, .003, c, 6, 30); };
+    return [body, shade([[.026, .092], [.052, .118], [.086, .112], [.106, .07], [.1, .02], [.084, -.02]], .017, fold), shade([[.05, .034], [.062, .01], [.056, -.022], [.036, -.034]], .036, fold)]; };
+  return { onEar, ear }; }

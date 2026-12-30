@@ -1,0 +1,15 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { WebSocket } from 'ws';
+import { start, LIMITS } from '../server.js';
+
+const srv = await start(0, '127.0.0.1'), url = `http://127.0.0.1:${srv.port}`; test.after(() => srv.stop());
+// a player whose messages can be waited for by kind
+const player = (join, headers) => new Promise((ok, no) => { const ws = new WebSocket(url.replace('http', 'ws') + '/ws', { headers }), got = [], want = []; ws.on('message', d => { const m = JSON.parse(d), i = want.findIndex(w => w.t === m.t); i < 0 ? got.push(m) : want.splice(i, 1)[0].ok(m); }); ws.on('error', no); const next = t => { const i = got.findIndex(m => m.t === t); return i < 0 ? new Promise(ok => want.push({ t, ok })) : Promise.resolve(got.splice(i, 1)[0]); };
+  ws.on('open', () => { ws.send(JSON.stringify({ t: 'join', name: 'A', champ: 'viper', ...join })); ok({ ws, got, next, say: m => ws.send(JSON.stringify(m)), closed: new Promise(r => ws.on('close', (c, why) => r([c, String(why)]))) }); }); });
+
+test('serves the game, and nothing outside it', async () => { const page = await fetch(url + '/'); assert.equal(page.status, 200); assert.match(await page.text(), /Summoners Showdown/); assert.equal((await fetch(url + '/game.js')).headers.get('content-type'), 'text/javascript; charset=utf-8'); assert.equal((await fetch(url + '/healthz')).status, 200); for (const p of ['/..%2fserver.js', '/%2e%2e/package.json', '/nope.js']) assert.equal((await fetch(url + p)).status, 404); });
+test('puts two players on two teams and passes messages on', async () => { const a = await player({ room: 'duel' }), wa = await a.next('welcome'), b = await player({ room: 'DUEL', name: 'Bo<b>', champ: 'mire' }), wb = await b.next('welcome'); assert.notEqual(wa.team, wb.team); assert.equal(wb.players.length, 1); const j = await a.next('join'); assert.equal(j.p.name, 'Bob'); a.say({ t: 'hit', to: wb.id, v: 50, from: 999 }); const h = await b.next('hit'); assert.equal(h.from, wa.id); assert.equal(h.v, 50); a.say({ t: 'evil' }); a.say({ t: 's', x: 1 }); assert.equal((await b.next('s')).x, 1); assert.ok(!b.got.some(m => m.t === 'evil'));
+  b.say({ t: 'died', by: wa.id }); const k = await a.next('kill'); assert.equal(k.by, wa.id); assert.deepEqual(k.score, [[wa.id, 1, 0], [wb.id, 0, 1]]); b.ws.close(); assert.equal((await a.next('leave')).id, wb.id); a.ws.close(); });
+test('keeps rooms apart', async () => { const a = await player({ room: 'ONE' }), b = await player({ room: 'TWO' }); await a.next('welcome'); assert.equal((await b.next('welcome')).players.length, 0); a.ws.close(); b.ws.close(); });
+test('turns away a bad code, a full room and other sites', async () => { assert.equal((await (await player({ room: '!' })).closed)[0], 4000); const full = []; for (let i = 0; i < LIMITS.players; i++) { const p = await player({ room: 'FULL' }); await p.next('welcome'); full.push(p); } assert.equal((await (await player({ room: 'FULL' })).closed)[0], 4001); full.forEach(p => p.ws.close()); await assert.rejects(player({ room: 'ABC' }, { origin: 'https://elsewhere.example' })); });

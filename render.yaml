@@ -1,0 +1,12 @@
+# Render reads this file: New > Blueprint, then pick this repository.
+services:
+  - type: web
+    name: summoners-showdown
+    runtime: node
+    plan: free
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
