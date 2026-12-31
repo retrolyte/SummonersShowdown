@@ -1,0 +1,33 @@
+// The buildings on the map, as the player meets them: their bodies, shots, slams, health and the news about them.
+// The rules are in siege.js. Online the server runs them and this shows the result. In practice they run right here.
+import { createSiege, STRUCTS, RULES } from './siege.js';
+import { buildStruct } from './titans.js';
+import * as T from 'three';
+const { sin, cos, max, min, hypot, atan2, PI, round, random, exp } = Math;
+export const TEAM = ['#58aaff', '#ff5a55', '#ffc23d'], SIDE = ['Blue', 'Red'], NAMES = { tower: 'Tower', guardian: 'Guardian', titan: 'Titan', gold: 'Gold Titan' };
+const BLAST = ['ring', 'blaze', 'blaze'];
+export function createField({ scene, fx, me, foes, wound, place, shake, net, sound, onWin, hurtFoe, dist }) {
+  const list = STRUCTS.map(s => { const R = RULES[s.kind], body = buildStruct(s.kind, s.team), f = { kind: 'struct', sort: s.kind, struct: s.id, name: NAMES[s.kind], team: s.team, r: R.r, ar: R.ar, hp: R.hp, max: R.hp, body, home: [s.x, s.z], yaw: 0, raise: 0, slam: 0, face: 0, want: 0 }; place(f); body.g.position.set(s.x, 0, s.z); scene.add(body.g); f.want = f.face; f.yaw = f.face; return f; });
+  const field = { list, siege: createSiege(), team: 0, news: null, live: false }, bolts = [], blows = [], raw = () => net().raw, ballG = new T.IcosahedronGeometry(1, 1), ink = new T.MeshBasicMaterial({ color: '#120b14', side: T.BackSide }), paint = TEAM.map(c => new T.MeshBasicMaterial({ color: c }));
+  const tell = (text, color = '#f6e6d8', time = 3.6) => { field.news = { text, color, t: 0, time }; }, who = team => team === field.team ? 'Your team' : 'The enemy';
+  field.tell = tell; field.mine = () => list.filter(f => f.team === field.team); field.eyes = () => list.filter(f => f.team === field.team && !f.dead).map(f => ({ x: f.x, z: f.z, range: 32, fixed: 's' + f.struct }));
+  // puts the other side's buildings where every ability can find them
+  field.begin = (team, saved) => { field.team = team; field.siege = createSiege(); if (saved) field.siege.load(saved); field.live = true; for (let i = foes.length; i--;) if (foes[i].kind === 'struct') foes.splice(i, 1); for (const f of list) { place(f); f.fallen = false; if (f.team !== team) foes.push(f); } for (const b of bolts.splice(0)) scene.remove(b.m); blows.length = 0; field.news = null; sync(); };
+  field.end = () => { field.live = false; }; field.load = d => { field.latest = d; field.siege.load(d); sync(); };
+  function sync() { const s = field.siege; for (const f of list) { const q = s.list[f.struct]; f.hp = q.hp; f.asleep = q.asleep; f.shut = !q.asleep && q.hp > 0 && s.open(q) === 0; f.dead = q.asleep || q.hp <= 0 ? f.dead || 1 : 0; } }
+  // v is after armor
+  field.hurt = (f, v) => { if (net().on) { net().siege(f.struct, v); return; } const s = field.siege; hear(s.hurt(f.struct, v * (s.bless[field.team] > 0 ? 1 + RULES.blessing.damage : 1), { id: 1, team: field.team }).ev); sync(); };
+  const person = id => net().on ? id === net().id ? me : net().players.get(id) : id === 1 ? me : foes.find(f => f.id !== undefined && f.id + 100 === id);
+  const hear = field.hear = ev => { for (const e of ev) { const f = list[e.s];
+    if (e.e === 'shot' && f) { const t = person(e.to); if (!t) continue; f.raise = 1; const m = new T.Mesh(ballG, paint[f.team]), s = f.sort === 'tower' ? .95 : .6; m.scale.setScalar(s); m.add(new T.Mesh(ballG, ink)); m.children[0].scale.setScalar(1.25); m.position.set(f.x, f.body.tall * .72, f.z); scene.add(m); bolts.push({ m, t, v: e.v, f, age: 0 }); if (dist(f, me) < 55) raw().sound('needle'); }
+    if (e.e === 'slam' && f) { f.want = hypot(e.x - f.x, e.z - f.z) > 1 ? atan2(e.x - f.x, e.z - f.z) : f.want; f.raise = .01; f.lift = true; const warn = RULES[f.sort].warn; fx.play(fx.decal('range', TEAM[f.team], 22).at(e.x, e.z, e.r), warn); raw().ring(e.x, e.z, e.r, TEAM[f.team], warn); blows.push({ ...e, f, left: warn }); if (dist(f, me) < 60) raw().sound('rumble'); }
+    if (e.e === 'down' && f) { const gold = f.sort === 'gold'; raw().burst(f.x, f.body.tall * .5, f.z, [TEAM[f.team], '#8a8088', '#ffffff'], 80, 24, 1.5, 1.2); raw().ring(f.x, f.z, 16, TEAM[f.team], .9, BLAST[f.team]); if (dist(f, me) < 70) shake(1); raw().sound('collapse'); if (!gold && f.sort !== 'titan') tell(f.team === field.team ? `Your ${NAMES[f.sort].toLowerCase()} has fallen` : `Enemy ${NAMES[f.sort].toLowerCase()} destroyed`, f.team === field.team ? '#ff9a9a' : '#ffd27a'); }
+    if (e.e === 'wake') { tell('The Gold Titan has woken', TEAM[2]); raw().sound('demon'); raw().ring(0, 0, 20, TEAM[2], 1, BLAST[2]); }
+    if (e.e === 'bless') { tell(`${who(e.team)} took the Gold Titan. +${round(RULES.blessing.damage * 100)}% damage for ${RULES.blessing.lasts}s`, TEAM[2], 5); raw().sound('bless'); }
+    if (e.e === 'win' && !net().on) onWin(e.team); } };
+  field.step = (dt, units) => { if (field.news) { field.news.t += dt; if (field.news.t > field.news.time) field.news = null; } if (field.live && !net().on) { hear(field.siege.tick(dt, units())); sync(); }
+    for (let i = bolts.length; i--;) { const b = bolts[i], p = b.m.position, y = 3.6 + (b.t.up || 0), dx = b.t.x - p.x, dy = y - p.y, dz = b.t.z - p.z, l = hypot(dx, dy, dz), v = 46 * dt; b.age += dt; if (l <= v || b.age > 2) { scene.remove(b.m); bolts.splice(i, 1); raw().burst(b.t.x, y, b.t.z, [TEAM[b.f.team], '#ffffff'], 10, 9, .6, .4); if (b.t === me) wound(b.v, null, b.f); else if (!b.t.net) hurtFoe(b.t, b.v); continue; } p.x += dx / l * v; p.y += dy / l * v; p.z += dz / l * v; raw().spark(p.x, p.y, p.z, 0, 0, 0, TEAM[b.f.team], .9, .3); }
+    for (let i = blows.length; i--;) { const b = blows[i]; b.left -= dt; if (b.left > 0) continue; blows.splice(i, 1); b.f.raise = 0; b.f.lift = false; b.f.slam = 1; if (hypot(me.x - b.x, me.z - b.z) < 60) { raw().burst(b.x, .6, b.z, [TEAM[b.f.team], '#cbb494', '#6b5a50'], 44, 16, 1.1, .7); raw().ring(b.x, b.z, b.r, TEAM[b.f.team], .5, BLAST[b.f.team]); shake(.7); raw().sound('boom'); } if (hypot(me.x - b.x, me.z - b.z) < b.r + 1) wound(b.v, null, b.f); }
+    for (const f of list) { f.hit = max(0, f.hit - dt * 5); f.raise = f.lift ? min(1, f.raise + dt * 1.3) : max(0, f.raise - dt * 2.5); f.slam = max(0, f.slam - dt * 2.2); if (!f.lift && f.slam <= 0 && !f.asleep) { const d = dist(f, me); if (f.sort === 'gold' && d < 28 && !me.dead) f.want = atan2(me.x - f.x, me.z - f.z); else if (d > 34) f.want = f.face; } f.yaw += (((f.want - f.yaw + PI) % (2 * PI) + 2 * PI) % (2 * PI) - PI) * (1 - exp(-3 * dt)); f.body.pose(dt, { hit: f.hit, raise: f.raise, slam: f.slam, dead: f.dead > 0 && !f.asleep, shut: f.shut, asleep: f.asleep, yaw: f.yaw }); } };
+  sync(); return field;
+}
