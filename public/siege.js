@@ -9,6 +9,7 @@ export const RULES = {
   gold: { hp: 6000, ar: 50, r: 6, block: 5, range: 30, dmg: 190, every: 3, warn: .95, slam: 7.5, calm: 8 },
   goldFirst: 90, goldAgain: 180, // seconds until the Gold Titan wakes, and wakes again
   blessing: { lasts: 90, damage: .2 }, guard: .25, // each living guardian takes a quarter off damage to its titan
+  surge: { from: 360, more: .25 }, // so that matches end: past this many seconds, buildings take 25% more damage with every minute
   fountain: 26, hitCap: 500, // no single hit takes more than this from a building
   respawn: t => min(24, 6 + t / 60 * 1.2),
 };
@@ -26,11 +27,12 @@ export function createSiege() {
   // how much of a hit gets through: guardians wait for a tower to fall, and titans hide behind their guardians
   g.open = s => !alive(s) ? 0 : s.kind === 'guardian' ? (g.standing(s.team, 'tower') < 2 ? 1 : 0) : s.kind === 'titan' ? 1 - RULES.guard * g.standing(s.team, 'guardian') : 1;
   // v is after armor. Gives what it took off and anything that happened because of it
-  g.hurt = (id, v, by) => { const s = list[id], ev = []; if (!s || g.winner >= 0 || s.team === by.team || !(v > 0)) return { took: 0, ev }; const took = min(s.hp, min(v, RULES.hitCap) * g.open(s)); if (!took) return { took, ev }; s.hp -= took; s.seenHit = 0; s.foe = by.id; g.dealt.set(by.id, (g.dealt.get(by.id) || 0) + took);
+  g.surge = () => 1 + max(0, g.clock - RULES.surge.from) / 60 * RULES.surge.more;
+  g.hurt = (id, v, by) => { const s = list[id], ev = []; if (!s || g.winner >= 0 || s.team === by.team || !(v > 0)) return { took: 0, ev }; const took = min(s.hp, min(v, RULES.hitCap) * g.open(s) * (s.team < 2 ? g.surge() : 1)); if (!took) return { took, ev }; s.hp -= took; s.seenHit = 0; s.foe = by.id; g.dealt.set(by.id, (g.dealt.get(by.id) || 0) + took);
     if (s.hp <= .01) { s.hp = 0; ev.push({ e: 'down', s: id, team: by.team, by: by.id }); if (s.kind === 'titan') { g.winner = by.team; ev.push({ e: 'win', team: by.team }); } if (s.kind === 'gold') { s.asleep = true; g.wakes = g.clock + RULES.goldAgain; g.bless[by.team] = RULES.blessing.lasts; ev.push({ e: 'bless', team: by.team }); } } return { took, ev }; };
   // units: [{ id, team, x, z, ok }]. ok: alive and can be seen and hit
   g.tick = (dt, units) => { const ev = []; if (g.winner >= 0) return ev; g.clock += dt; for (const t of [0, 1]) g.bless[t] = max(0, g.bless[t] - dt);
-    if (gold.asleep && g.clock >= g.wakes) { gold.asleep = false; gold.hp = gold.max; gold.wait = 1.5; gold.seenHit = 99; ev.push({ e: 'wake' }); }
+    if (g.clock >= RULES.surge.from && g.clock - dt < RULES.surge.from) ev.push({ e: 'surge' }); if (gold.asleep && g.clock >= g.wakes) { gold.asleep = false; gold.hp = gold.max; gold.wait = 1.5; gold.seenHit = 99; ev.push({ e: 'wake' }); }
     for (const s of list) { if (!alive(s)) continue; s.seenHit += dt; s.wait -= dt; const near = units.filter(u => u.ok && u.team !== s.team && hypot(u.x - s.x, u.z - s.z) < s.range);
       if (s.kind === 'gold') { if (s.seenHit > s.calm || !near.length && s.seenHit > 3) { s.hp = min(s.max, s.hp + s.max * .12 * dt); continue; } } else if (s.kind === 'titan' && s.seenHit > 10) s.hp = min(s.max, s.hp + s.max * .02 * dt);
       if (!near.length) { s.aim = 0; s.n = 0; s.wait = max(s.wait, .35); continue; } if (s.wait > 0) continue; s.wait += s.every; if (s.wait < 0) s.wait = s.every;

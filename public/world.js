@@ -1,40 +1,16 @@
 // The arena in 3D: a floating island with stone lanes, jungle paths, two bases and the Gold Titan's pit. Its shape is in land.js.
-// The grid answers every question the game asks: can I walk here, can A see B, how do I get there.
+// Walking and seeing are worked out in nav.js.
 import * as T from 'three';
 import { W, H, BRUSH, ROCKS, ROADS, PATHS, STRUCTS, wallAt, blockAt, inE, road, trail, pit, plaza, meadow, land, rim } from './land.js';
+import { clamp, mix, wall, brush, at, brushAt } from './nav.js';
 export { W, H, BRUSH, ROCKS, STRUCTS, ROADS, PATHS };
 const { sin, cos, abs, max, min, hypot, floor, sqrt, PI, random, atan2 } = Math;
-export const clamp = (v, a = 0, b = 1) => max(a, min(b, v)), mix = (a, b, t) => a + (b - a) * t, smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+export { clamp, mix, wallAtGrid, free, brushAt, nearestFree, dashEnd, sees, path } from './nav.js';
+export const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, rr = (a, b) => mix(a, b, rnd());
 // everywhere anyone can stand is level. Past the edge the island falls away
 export const height = (x, z) => 0, floorAt = height;
 
-const wall = new Uint8Array(W * H), block = new Uint8Array(W * H), brush = new Uint8Array(W * H);
-const at = (x, z) => { const i = floor(x + W / 2), j = floor(z + H / 2); return i < 0 || j < 0 || i >= W || j >= H ? -1 : j * W + i; };
-// a point is walkable, blocked, or a wall that also stops sight. Worked out once for a quarter of the map and mirrored
-for (let j = 0; j < H / 2; j++) for (let i = 0; i < W / 2; i++) { const x = i + .5 - W / 2, z = j + .5 - H / 2, a = wallAt(x, z) ? 1 : 0, b = blockAt(x, z) || i < 1 || j < 1 ? 1 : 0; for (const [p, q] of [[i, j], [W - 1 - i, j], [i, H - 1 - j], [W - 1 - i, H - 1 - j]]) { wall[q * W + p] = a; block[q * W + p] = b; } }
-for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const x = i + .5 - W / 2, z = j + .5 - H / 2, k = j * W + i; if (!wall[k]) BRUSH.forEach((b, n) => { if (inE(b, x, z)) brush[k] = n + 1; }); }
-export const wallAtGrid = (x, z) => { const k = at(x, z); return k < 0 || !!wall[k]; };
-export const free = (x, z) => { const k = at(x, z); return k >= 0 && !block[k]; };
-export const brushAt = (x, z) => { const k = at(x, z); return k < 0 ? 0 : brush[k]; };
-export function nearestFree(x, z) { if (free(x, z)) return [x, z]; for (let r = 1; r < 60; r++) for (let a = 0; a < 8 + r * 4; a++) { const t = a / (8 + r * 4) * 2 * PI, p = x + cos(t) * r, q = z + sin(t) * r; if (free(p, q)) return [p, q]; } return [x, z]; }
-const clear = (ax, az, bx, bz) => { const d = hypot(bx - ax, bz - az), n = Math.ceil(d / .5); for (let i = 1; i <= n; i++) if (!free(mix(ax, bx, i / n), mix(az, bz, i / n))) return false; return true; };
-// where a dash ends: the farthest open spot along it. It may cross a wall if there is room behind
-export function dashEnd(x, z, dx, dz, d) { for (let s = d; s > 0; s -= .5) if (free(x + dx * s, z + dz * s)) return [x + dx * s, z + dz * s, s]; return [x, z, 0]; }
-// can someone standing at a see b? Walls block, brush hides unless you share it, and high ground is hidden from the river bed
-export const LOW = 15;
-export function sees(ax, az, bx, bz, range) { const d = hypot(bx - ax, bz - az); if (d > range) return false; const own = brushAt(ax, az), n = Math.ceil(d); if (d > LOW && height(bx, bz) > height(ax, az) + 1.6) return false;
-  for (let i = 1; i <= n; i++) { const k = at(mix(ax, bx, i / n), mix(az, bz, i / n)); if (k < 0 || wall[k] || (brush[k] && brush[k] !== own)) return false; } return true; }
-// ---- the way round walls: A* on the grid, then pulled straight ----
-const G = new Float32Array(W * H), from = new Int32Array(W * H), done = new Uint8Array(W * H), DIR = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, 1.414], [1, -1, 1.414], [-1, 1, 1.414], [-1, -1, 1.414]];
-export function path(ax, az, bx, bz) {
-  [bx, bz] = nearestFree(bx, bz); if (clear(ax, az, bx, bz)) return [[bx, bz]]; const [sx, sz] = nearestFree(ax, az), S = at(sx, sz), E = at(bx, bz), ei = E % W, ej = floor(E / W); G.fill(1e9); done.fill(0); G[S] = 0; from[S] = -1;
-  const heap = [[0, S]], up = i => { while (i) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } }, down = () => { let i = 0; for (;;) { let c = 2 * i + 1; if (c >= heap.length) break; if (c + 1 < heap.length && heap[c + 1][0] < heap[c][0]) c++; if (heap[i][0] <= heap[c][0]) break; [heap[c], heap[i]] = [heap[i], heap[c]]; i = c; } };
-  while (heap.length) { const k = heap[0][1], l = heap.pop(); if (heap.length) { heap[0] = l; down(); } if (done[k]) continue; done[k] = 1; if (k === E) break; const i = k % W, j = floor(k / W);
-    for (const [di, dj, c] of DIR) { const a = i + di, b = j + dj, q = b * W + a; if (a < 0 || b < 0 || a >= W || b >= H || block[q] || done[q] || (c > 1 && (block[j * W + a] || block[b * W + i]))) continue; const g = G[k] + c; if (g < G[q]) { G[q] = g; from[q] = k; const u = abs(a - ei), v = abs(b - ej); heap.push([g + max(u, v) + .414 * min(u, v), q]); up(heap.length - 1); } } }
-  if (!done[E]) return []; const pts = [[bx, bz]]; for (let k = from[E]; k >= 0; k = from[k]) pts.push([k % W + .5 - W / 2, floor(k / W) + .5 - H / 2]); pts.reverse();
-  const out = []; let cx = ax, cz = az, i = 0; while (i < pts.length) { let j = min(pts.length - 1, i + 60); while (j > i && !clear(cx, cz, ...pts[j])) j--; out.push(pts[j]); [cx, cz] = pts[j]; i = j + 1; } return out;
-}
 // ---- fog: a small picture of what your team sees, laid over everything on the map ----
 const FK = 1.5, FW = W * FK, FH = H * FK, FC = Object.assign(document.createElement('canvas'), { width: FW, height: FH }), fg = FC.getContext('2d'), FT = new T.CanvasTexture(FC); fg.fillStyle = '#000'; fg.fillRect(0, 0, FW, FH); FT.generateMipmaps = false; FT.minFilter = T.LinearFilter;
 export const fogCanvas = FC, shared = { uFog: { value: FT }, uTime: { value: 0 }, uOpen: { value: 0 }, uWho: { value: new T.Vector2() } };
