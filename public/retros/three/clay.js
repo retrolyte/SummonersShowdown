@@ -16,6 +16,7 @@ import * as T from 'three';
 import { skinOf, smin as smin_, rodAt, eggAt, mirror, clamp, mix } from './kit.js';
 import { polyAt } from './trim.js';
 import { glide, stack } from './forms.js';
+import { bakery } from './bakery.js';
 
 const { min, max, abs, hypot, sin, cos, sqrt, sign, PI, floor } = Math, D = PI / 180;
 export { glide, clamp, mix };
@@ -121,6 +122,7 @@ export function clay({ rig, parts, ink = 'ink', lines = {}, seam = .12, step = .
   const where = Object.fromEntries(Object.entries(rig).map(([k, [, p]]) => [k, p])), bones = Object.keys(rig), swap = s => s.endsWith('L') ? s.slice(0, -1) + 'R' : s, all = [];
   for (const [name, p] of Object.entries(parts)) { if (!p) continue; if (p.at) { const g = p.f, a = p.at; p.f = (x, y, z) => g(x - a, y, z); } const q = { h: step, seam, lay: 0, apart: [], inlay: [], ...p, name }; all.push(q);
     if (p.both) all.push({ ...q, name: swap(name) === name ? name + 'R' : swap(name), on: q.on && swap(q.on), bend: q.bend?.map(swap), f: flipped(q.f), lo: [-q.hi[0], q.lo[1], q.lo[2]], hi: [-q.lo[0], q.hi[1], q.hi[2]], apart: q.apart.flatMap(a => [a, swap(a)]), inlay: q.inlay.map(([f, c]) => [flipped(f), c]), of: q }); }
+  if (bakery.skip) { const none = () => [], pieces = {}, soft = {}; for (const q of all) q.bend ? soft[q.name] = none : pieces[q.name] = [q.on, q.pull || [0, 0, 0], none]; return { pieces, soft, body: { bones }, extra: { hull: 3 } }; } // the finished shapes are already here
   // how many joints lie between two parts. Three or more, like a hand and the hip it hangs by, and no ink is drawn between them: it would stay behind when the hand moves
   const line_ = k => { const l = []; for (; k; k = rig[k][0]) l.push(k); return l; }, apartBy = (a, b) => { const A = line_(a), B = line_(b), i = A.findIndex(k => B.includes(k)); return i < 0 ? 9 : i + B.indexOf(A[i]); }, end = q => q.on || q.bend.at(-1);
   const far = (q, o) => !(q.bend?.includes(end(o)) || o.bend?.includes(end(q))) && apartBy(end(q), end(o)) > 2;

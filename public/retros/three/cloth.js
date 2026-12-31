@@ -17,6 +17,10 @@ import * as T from 'three';
 const { sqrt, max, min, hypot, abs, floor } = Math, V = (a = [0, 0, 0]) => new T.Vector3(...a);
 const cubic = t => { const a = t * t, b = a * t; return [(-b + 2 * a - t) / 2, (3 * b - 5 * a + 2) / 2, (-3 * b + 4 * a + t) / 2, (b - a) / 2]; }, slope = t => { const a = t * t; return [(-3 * a + 4 * t - 1) / 2, (9 * a - 10 * t) / 2, (-9 * a + 8 * t + 1) / 2, (3 * a - 2 * t) / 2]; };
 
+// light: half as many steps, for figures that are small on screen
+export const pace = { light: false };
+// on: the cloth moves but its meshes are not redrawn, for running ahead unseen. Call dress() on each cloth afterwards
+export const unseen = { on: false };
 export function createCloth(fig, { joint, pieces, at, cols = 7, rows = 12, pins = 2, body = [], size = fig.size ?? 1, gravity = 26, thick = .045, keep = 420, bend = .3, damp = 3, grip = .35 }) {
   const N = cols * rows, J = fig.j[joint], home = fig.where[joint], X = new Float32Array(N * 3), O = new Float32Array(N * 3), R = new Float32Array(N * 3), M = new T.Matrix4(), Inv = new T.Matrix4(), v = V(), w = V(), th = thick * size;
   if (!J) throw Error(`createCloth: no joint called ${joint}`);
@@ -38,7 +42,7 @@ export function createCloth(fig, { joint, pieces, at, cols = 7, rows = 12, pins 
     for (let m = 0; m < 4; m++) for (let n = 0; n < 4; n++) { const I = i + n - 1, K = j + m - 1, ci = min(cols - 1, max(0, I)), cj = min(rows - 1, max(0, K)), k = [a[n] * b[m], da[n] * b[m], a[n] * db[m]]; let own = 1; if (ci !== I) own *= 2; if (cj !== K) own *= 2; add(cj * cols + ci, own, k); if (ci !== I) add(cj * cols + (I < 0 ? 1 : cols - 2), cj !== K ? -2 : -1, k); if (cj !== K) add((K < 0 ? 1 : rows - 2) * cols + ci, -1, k); }
     let h = 0; for (const [q, k] of sum) { I_[at_ * 16 + h] = q * 3; K_.set(k, (at_ * 16 + h) * 3); h++; } };
   const c = V(), du = V(), dv = V(), n = V(), frame = () => { n.crossVectors(du, dv).normalize(); dv.normalize(); du.crossVectors(dv, n); }; // du, dv and n become three square directions
-  const skins = pieces.flatMap(name => fig.m[name] || []).map(mesh => { const g = mesh.geometry, A = g.attributes.position, names = ['normal', 'out_'].filter(k => g.attributes[k]), count = A.count, who = new Uint16Array(count * 16), how = new Float32Array(count * 48), off = new Float32Array(count * 3), dirs = names.map(() => new Float32Array(count * 3)), fine = 4, U = (cols - 1) * fine, W = (rows - 1) * fine, D = new Float32Array((U + 1) * (W + 1) * 3), o = fig.where[mesh.parent.name];
+  const skins = pieces.flatMap(name => fig.m[name] || []).map(mesh => { const g = mesh.geometry; for (const k of ['position', 'normal', 'out_']) if (g.attributes[k]) g.setAttribute(k, g.attributes[k].clone()); const A = g.attributes.position, names = ['normal', 'out_'].filter(k => g.attributes[k]), count = A.count, who = new Uint16Array(count * 16), how = new Float32Array(count * 48), off = new Float32Array(count * 3), dirs = names.map(() => new Float32Array(count * 3)), fine = 4, U = (cols - 1) * fine, W = (rows - 1) * fine, D = new Float32Array((U + 1) * (W + 1) * 3), o = fig.where[mesh.parent.name];
     for (let j = 0; j <= W; j++) for (let i = 0; i <= U; i++) { spot(R, i / fine, j / fine, c, du, dv); D.set([c.x, c.y, c.z], (j * (U + 1) + i) * 3); }
     const p = V(); for (let k = 0; k < count; k++) { p.set(A.getX(k) + o[0] - home[0], A.getY(k) + o[1] - home[1], A.getZ(k) + o[2] - home[2]); let best = 1e9, q = 0; for (let e = 0; e < D.length; e += 3) { const d = (D[e] - p.x) ** 2 + (D[e + 1] - p.y) ** 2 + (D[e + 2] - p.z) ** 2; if (d < best) { best = d; q = e / 3; } }
       let u = q % (U + 1) / fine, y = floor(q / (U + 1)) / fine; for (let e = 0; e < 4; e++) { spot(R, u, y, c, du, dv); c.subVectors(p, c); u = min(cols - 1, max(0, u + c.dot(du) / max(du.lengthSq(), 1e-5) * .7)); y = min(rows - 1, max(0, y + c.dot(dv) / max(dv.lengthSq(), 1e-5) * .7)); }
@@ -53,9 +57,9 @@ export function createCloth(fig, { joint, pieces, at, cols = 7, rows = 12, pins 
       A.needsUpdate = true; for (const m of names) g.attributes[m].needsUpdate = true; } };
 
   // ---- the simulation, in the world, in small even steps ----
-  const goal = i => v.set(R[i * 3], R[i * 3 + 1], R[i * 3 + 2]).applyMatrix4(M), H = 1 / 120, was = V(); let left = 0, still = 0, first = true, seen = 0; // seen: one number for where everything is, to notice when nothing moves
+  const goal = i => v.set(R[i * 3], R[i * 3 + 1], R[i * 3 + 2]).applyMatrix4(M), H = pace.light ? 1 / 60 : 1 / 120, was = V(); let left = 0, still = 0, first = true, seen = 0; // seen: one number for where everything is, to notice when nothing moves
   const push = (i, x, y, z, rub) => { const e = i * 3; for (const [k, d] of [[0, x], [1, y], [2, z]]) { X[e + k] += d; O[e + k] += d; O[e + k] += (X[e + k] - O[e + k]) * rub; } };
-  const cloth = { hold: 1, world: [], avoid: [], floor: null, points: X, cols, rows, thick: th, resting: () => still > .5,
+  const cloth = { dress, hold: 1, world: [], avoid: [], floor: null, points: X, cols, rows, thick: th, resting: () => still > .5,
     reset() { first = true; return cloth; },
     update(dt) { if (!(dt > 0)) return cloth; fig.g.updateWorldMatrix(true, true); M.copy(J.matrixWorld); goal(0); if (first || was.distanceTo(v) > 1.5 * size) { for (let i = 0; i < N; i++) { goal(i); X.set([v.x, v.y, v.z], i * 3); } O.set(X); first = false; left = 0; still = 0; dress(); } was.copy(goal(0));
       for (const s of shapes) place(s); { const e = M.elements; let q = cloth.hold * 7 + (cloth.floor ?? -9) + cloth.world.length * 3; for (let i = 0; i < 16; i++) q += e[i] * (i + 1.3); for (const s of shapes) q += s.a.x * 1.7 + s.a.y * 2.3 + s.a.z * 3.1 + (s.b ? s.b.x * 1.1 + s.b.y * 1.9 + s.b.z * 2.9 : 0); for (const s of cloth.world) { if (!s.drum) s.at = { a: V((s.rod || s.ball)[0]), b: s.rod && V(s.rod[1]), r: s.rod ? s.rod[2] : s.ball[1] }; for (const p of s.drum ? [s.drum[0]] : s.rod ? s.rod.slice(0, 2) : [s.ball[0]]) q += p[0] * 1.3 + p[1] * 2.1 + p[2] * 1.7; } if (abs(q - seen) > 1e-6) still = 0; seen = q; if (cloth.avoid.some(o => !o.resting())) still = 0; if (still > .5) return cloth; }
@@ -71,7 +75,7 @@ export function createCloth(fig, { joint, pieces, at, cols = 7, rows = 12, pins 
             for (const o of cloth.avoid) { const Y = o.points, gap = (th + o.thick) * .9 * min(1, (floor(i / cols) - pins + 1) / 2); for (let q = 0; q < Y.length; q += 3) { const x = c.x - Y[q], y = c.y - Y[q + 1], z = c.z - Y[q + 2], d = sqrt(x * x + y * y + z * z); if (d < gap && d > 1e-5) { const f = (gap - d) / d * .6; push(i, x * f, y * f, z * f, .05); c.set(X[e], X[e + 1], X[e + 2]); } } }
             if (cloth.floor !== null && X[e + 1] < cloth.floor + th) push(i, 0, cloth.floor + th - X[e + 1], 0, .6); } }
         for (let e = 0; e < X.length; e++) moved = max(moved, abs(X[e] - O[e])); }
-      still = moved < 4e-5 * size ? still + dt : 0; dress(); return cloth; }, // nothing to redraw once it rests
+      still = moved < 4e-5 * size ? still + dt : 0; if (!unseen.on) dress(); return cloth; }, // nothing to redraw once it rests
   };
   return cloth;
 }

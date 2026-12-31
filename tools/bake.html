@@ -1,0 +1,16 @@
+<!doctype html><meta charset="utf-8"><title>Baking champions</title><style>body{font:18px/1.5 system-ui;margin:40px;white-space:pre}</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js","retros/":"./retros/","stylized/":"./stylized/"}}</script>
+<body><script type="module">
+import { MeshoptSimplifier as S } from '/simplifier.js';
+import { pack } from '/retros/three/bakery.js';
+const say = t => { document.body.append(t + '\n'); }, FILES = { viper: ['/vesper.js', 21], mire: ['/mire/mire.js', 33], ember: ['/ember/solara.js', 44], ivory: ['/ivory/kaia.js', 55], crypt: ['/crypt/crypt.js', 66], cinder: ['/cinder/cinder.js', 77] };
+// how far a surface may move, in model units. A champion is about 8 tall
+const LOOSE = Number(new URLSearchParams(location.search).get('loose')) || .0045, WHOLE = new Set(['tongue']); // the tongue's points are counted, so they all stay
+await S.ready;
+function thin(g, name) { const P = g.attributes.position.array, N = g.attributes.normal.array, A = g.attributes.ao?.array, n = P.length / 3; let I = Uint32Array.from(g.index.array);
+  if (!WHOLE.has(name)) { const V = new Float32Array(n * 4); for (let i = 0; i < n; i++) V.set([N[i * 3], N[i * 3 + 1], N[i * 3 + 2], A ? A[i] : 1], i * 4); [I] = S.simplifyWithAttributes(I, Float32Array.from(P), 3, V, 4, [.03, .03, .03, .012], null, 0, /cloth|coat|skirt|tab|sash|leg|dress|pant|suit/i.test(name) ? LOOSE * .4 : LOOSE, ['ErrorAbsolute']); }
+  const to = new Map(), keep = []; const index = Array.from(I, i => { let k = to.get(i); if (k === undefined) { k = keep.length; to.set(i, k); keep.push(i); } return k; }), attrs = {}; for (const [k, a] of Object.entries(g.attributes)) { if (k === 'soft' || k === 'soft2') continue; const s = a.itemSize, o = new Float32Array(keep.length * s); keep.forEach((v, j) => { for (let c = 0; c < s; c++) o[j * s + c] = a.array[v * s + c]; }); attrs[k] = { array: o, size: s }; } return { name, index, attrs }; }
+const only = new URLSearchParams(location.search).get('only');
+for (const [name, [file, seed]] of Object.entries(FILES)) { if (only && only !== name) continue; say(name + '...'); await new Promise(r => setTimeout(r, 50)); const { Model } = await import(file), fig = new Model(); let was = 0, now = 0; const pieces = []; for (const [k, [m]] of Object.entries(fig.m)) { const p = thin(m.geometry, k); was += m.geometry.index.count / 3; now += p.index.length / 3; pieces.push(p); } const b = pack(seed, pieces); await fetch('/save/' + name, { method: 'POST', body: b }); say(`   ${Math.round(was)} triangles to ${Math.round(now)}, ${Math.round(b.length / 1024)} KB`); }
+say('All done'); document.title = 'done';
+</script>

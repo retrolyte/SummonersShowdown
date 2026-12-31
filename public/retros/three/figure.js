@@ -3,6 +3,7 @@
 import * as T from 'three';
 import { V, mix, clamp, forge, shadeAll, reseed, smin, rodAt, eggAt, skinOf } from './kit.js';
 import { STUFF, EXTRA, createSurfaces } from './surfaces.js';
+import { bakery } from './bakery.js';
 
 const { sin, cos, PI, max, floor } = Math, TAU = PI * 2, D = PI / 180;
 
@@ -47,12 +48,13 @@ export class Figure {
     this.g = new T.Group(); this.size = size; this.j = {}; this.m = {}; this.pull = 0; this.surfaces = surfaces; this.follow = follow; this.hang = hang; this.stuff = stuff; const where = this.where = {}, mat = surfaces.material;
     for (const k in rig) { const [up, p] = rig[k], o = new T.Group(), q = up ? where[up] : [0, 0, 0]; if (!q) throw Error(`Joint ${k} hangs from ${up}, which has to come before it in the rig`); where[k] = p.map(v => v * size); o.position.set(...where[k].map((v, i) => v - q[i])); o.name = k; o.rest = o.position.clone(); o.rotation.order = 'YXZ'; (up ? this.j[up] : this.g).add(o); this.j[k] = o; }
     this.up = Object.fromEntries(Object.entries(rig).map(([k, [up]]) => [k, up]));
-    const made = Object.entries(pieces).map(([name, [joint, pull, shape]]) => { if (!where[joint]) throw Error(`Piece ${name} is on ${joint}, which is not a joint`); return { name, joint, pull, g: forge([shape()].flat(9).filter(Boolean), stuff, extra) }; }), skins = Object.entries(soft).map(([name, shape]) => ({ name, piece: shape() })).map(({ name, piece }) => ({ name, g: forge(piece, stuff, { skinIndex: 4, skinWeight: 4, ...extra }) }));
-    shadeAll([...made, ...skins].map(o => o.g)); // before anything is scaled or moved
+    const ready = bakery.sets[seed]; // shapes finished ahead of time
+    const made = Object.entries(pieces).map(([name, [joint, pull, shape]]) => { if (!where[joint]) throw Error(`Piece ${name} is on ${joint}, which is not a joint`); return { name, joint, pull, g: ready ? ready.geo(name) : forge([shape()].flat(9).filter(Boolean), stuff, extra) }; }), skins = Object.entries(soft).map(([name, shape]) => ({ name, piece: ready ? null : shape() })).map(({ name, piece }) => ({ name, g: ready ? ready.geo(name) : forge(piece, stuff, { skinIndex: 4, skinWeight: 4, ...extra }) }));
+    if (!ready) shadeAll([...made, ...skins].map(o => o.g)); // before anything is scaled or moved
     // a look with pictures needs each point's place in the model, before it moves onto its joint (docs/LIMITS.md, problem 17)
-    if (surfaces.home) for (const { g } of [...made, ...skins]) { const P = g.attributes.position, H = new Float32Array(P.count * 4); for (let i = 0; i < P.count; i++) H.set([P.getX(i), P.getY(i), P.getZ(i), 1], i * 4); g.setAttribute('home', new T.BufferAttribute(H, 4)); }
-    for (const { name, joint, pull, g } of made) { g.scale(size, size, size); g.translate(...where[joint].map(v => -v)); this.mesh(new T.Mesh(g, mat), this.j[joint], pull, name); }
-    if (skins.length) { this.g.updateMatrixWorld(true); const bones = new T.Skeleton(body.bones.map(k => this.j[k])); for (const { name, g } of skins) { g.scale(size, size, size); const s = new T.SkinnedMesh(g, mat); this.mesh(s, this.g, [0, 0, 0], name); s.bind(bones, new T.Matrix4()); } }
+    if (surfaces.home && !ready) for (const { g } of [...made, ...skins]) { const P = g.attributes.position, H = new Float32Array(P.count * 4); for (let i = 0; i < P.count; i++) H.set([P.getX(i), P.getY(i), P.getZ(i), 1], i * 4); g.setAttribute('home', new T.BufferAttribute(H, 4)); }
+    for (const { name, joint, pull, g } of made) { if (!ready) { g.scale(size, size, size); g.translate(...where[joint].map(v => -v)); } this.mesh(new T.Mesh(g, mat), this.j[joint], pull, name); }
+    if (skins.length) { this.g.updateMatrixWorld(true); const bones = new T.Skeleton(body.bones.map(k => this.j[k])); for (const { name, g } of skins) { if (!ready) g.scale(size, size, size); const s = new T.SkinnedMesh(g, mat); this.mesh(s, this.g, [0, 0, 0], name); s.bind(bones, new T.Matrix4()); } }
     this.tris = 0; this.g.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = shadows; this.tris += o.geometry.index.count / 3; } });
     for (const [joint, points, pull = [0, 0, 0]] of glow ? glow() : []) this.mesh(surfaces.glow(points.map(([x, y, z, k]) => [x * size - where[joint][0], y * size - where[joint][1], z * size - where[joint][2], k])), this.j[joint], pull, 'glow');
     this.reset();
