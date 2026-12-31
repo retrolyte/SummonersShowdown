@@ -15,9 +15,33 @@ From 6 minutes on, buildings take 25% more damage with every minute, so matches 
 
 Standing near your own titan heals you. Tall grass hides you, and teammates and buildings share what they see.
 
+## Minions
+
+From 0:20, and every 30 seconds after, each team sends 3 Golemlings and 2 Shardlings down both lanes. Every third wave brings a Brute, and so does every wave against a team with no guardians left. They fight each other, then buildings, then champions. Towers shoot minions first, unless a champion there is hurting another champion, so walk in behind a wave.
+
+## Gold and items
+
+You start with 500 gold and earn more over time, for the last hit on a minion, for kills and assists, and when your team destroys a building. Teammates near a minion you finish get 40% of its gold.
+
+Press **P**, or the gold button, to open the shop. You can buy near your own titan or while you wait to come back. There are six slots, and owned parts come off the price of an upgrade. In practice everything is free.
+
+| Item | Price | Gives | Built from |
+| --- | --- | --- | --- |
+| Sword | 350 | +30 Attack Power | |
+| Curse | 800 | +50 magical power, enemies you hurt heal 30% less | |
+| Wand Plus | 350 | +25 magical power | |
+| Magical Text | 200 | +15 magical power | |
+| Amulet | 300 | +20 magical power | |
+| Vampire Sword | 1,150 | +30 Attack Power, +30 magical power, 30% Attack Power lifesteal | Sword |
+| Cursed Katana | 2,600 | +70 Attack Power, +60% attack speed, enemies you hurt heal 60% less | Sword, Curse |
+| Cursed Spell Book | 2,500 | +90 magical power, enemies you hurt heal 60% less | Wand Plus, Magical Text, Curse |
+| Vampire Amulet | 1,000 | +40 magical power, 20% magical power lifesteal | Amulet |
+
+Lifesteal returns a share of the physical (Attack Power) or magic (magical power) damage you deal, half as much from minions and none from buildings. A healing cut lasts 3 seconds after your last hit. Only the strongest one counts, and it doesn't touch the healing at your base.
+
 ## Bots
 
-Short on players? In a room, choose **Fill with bots**, or add them one seat at a time, and set them to Easy, Normal or Hard. Someone who joins later takes a bot's seat, and when a player leaves a match with bots in it, a bot steps in. Bots use the same numbers as players. On Easy they also deal 35% less damage.
+Short on players? In a room, choose **Fill with bots**, or add them one seat at a time, and set them to Easy, Normal or Hard. Someone who joins later takes a bot's seat, and when a player leaves a match with bots in it, a bot steps in. Bots use the same numbers as players, and earn gold and buy items too. On Easy they also deal 35% less damage.
 
 ## Run it
 
@@ -38,7 +62,7 @@ On the free plan the server sleeps when nobody is using it, so the first visit a
 
 ## Controls
 
-Right-click moves or attacks. Q, W, E and R use abilities toward the pointer. A attacks the nearest enemy, S stops, Tab shows the scores, the wheel zooms.
+Right-click moves or attacks. Q, W, E and R use abilities toward the pointer. A attacks the nearest enemy, S stops, P opens the shop, Tab shows the scores, the wheel zooms.
 
 ## Where things are
 
@@ -46,6 +70,9 @@ Right-click moves or attacks. Q, W, E and R use abilities toward the pointer. A 
 | --- | --- |
 | `server.js` | Serves the game, runs the lobby, matches and reconnecting |
 | `public/siege.js` | Rules and numbers for towers, guardians, titans, respawns and winning. The server and practice both run this file |
+| `public/store.js` | Items, prices, gold and what bots buy. Shared by the server and the browser |
+| `public/waves.js` | Minion numbers, waves, paths and fights. Shared by the server and practice |
+| `public/mobs.js`, `shop.js` | How minions and the shop look and act on screen |
 | `public/land.js` | The shape of the map: lanes, paths, grass and walls |
 | `public/world.js`, `titans.js`, `field.js` | How the map and the buildings look and act on screen |
 | `bots.js` | How bots think, move and use each champion |
@@ -69,6 +96,6 @@ Open the address it prints, wait for "All done", and commit the files. Animation
 
 ## How online play works
 
-The server runs the match: the clock, every building's health and attacks, kills, respawns and who wins. It checks that anyone damaging a building is alive, close enough, and not hitting faster than a champion can. A player who drops out has 60 seconds to get their seat back, and the game reconnects by itself.
+The server runs the match: the clock, every building's and minion's health and attacks, gold, items, kills, respawns and who wins. It checks that anyone damaging a building is alive, close enough, and not hitting faster than a champion can. A player who drops out has 60 seconds to get their seat back, and the game reconnects by itself.
 
 Each player's browser still runs its own champion and decides what hurts it. That is fine among friends, but a modified browser could cheat, so ranked or public play would need the champion fights moved to the server too.

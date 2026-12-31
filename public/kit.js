@@ -14,7 +14,7 @@ export const KIT = {
 export const rankR = rank => [0, 0, 1, 1, 2][rank];
 export const adOf = rank => KIT.ad[rank];
 export const poisonPerSec = rank => KIT.dot.poison[rank];
-export const bleedPerSec = rank => KIT.dot.bleed[rank] + KIT.dot.bleedAD * adOf(rank);
+export const bleedPerSec = (rank, ad = adOf(rank)) => KIT.dot.bleed[rank] + KIT.dot.bleedAD * ad;
 export const ARMOURS = { viper: 28, mire: 45, ember: 22, ivory: 25, crypt: 30, cinder: 22 };
 export const armour = v => 100 / (100 + v);
 // Rupture & Decay on one target: all the DoT damage still to come, plus a flat amount per stack consumed,
