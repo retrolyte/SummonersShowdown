@@ -11,7 +11,13 @@ Blue starts at the bottom left, Red at the top right. Bring down the other team'
 3. **Titans.** Each living guardian blocks a quarter of the damage to its titan, so four guardians block it all.
 4. **The Gold Titan.** Wakes in the middle at 1:30, and again 3 minutes after he falls. The team that takes him deals 20% more damage for 90 seconds.
 
+From 6 minutes on, buildings take 25% more damage with every minute, so matches end.
+
 Standing near your own titan heals you. Tall grass hides you, and teammates and buildings share what they see.
+
+## Bots
+
+Short on players? In a room, choose **Fill with bots**, or add them one seat at a time, and set them to Easy, Normal or Hard. Someone who joins later takes a bot's seat, and when a player leaves a match with bots in it, a bot steps in. Bots use the same numbers as players. On Easy they also deal 35% less damage.
 
 ## Run it
 
@@ -42,6 +48,8 @@ Right-click moves or attacks. Q, W, E and R use abilities toward the pointer. A 
 | `public/siege.js` | Rules and numbers for towers, guardians, titans, respawns and winning. The server and practice both run this file |
 | `public/land.js` | The shape of the map: lanes, paths, grass and walls |
 | `public/world.js`, `titans.js`, `field.js` | How the map and the buildings look and act on screen |
+| `bots.js` | How bots think, move and use each champion |
+| `public/nav.js` | Walking, walls and sight, shared by the game and the bots |
 | `public/kit.js` | Every champion's numbers: damage, cooldowns, ranges |
 | `public/game.js` | Main loop, movement, combat, screen and lobby |
 | `public/net.js` | Online play |
