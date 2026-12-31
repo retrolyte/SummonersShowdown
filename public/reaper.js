@@ -4,7 +4,7 @@ import { CRYPT as K, U, rankR } from './kit.js';
 import { floorAt, height, nearestFree, free, path, clamp, mix, W, H } from './world.js';
 const { sin, cos, max, min, hypot, atan2, PI, round, random, abs, ceil } = Math, SOUL = '#4fe9e2', PALE = '#d6fffa', BONE = '#ead0a8', DARK = '#1c1417';
 export function createReaper({ me, foes, fx, scene, say, hurt, sound, opt, dist, mid, shake, hero, aimNow, done, buildFoe, walk, turn, mouse, view }) {
-  const r = () => opt.rank, ad = () => K.ad[r()], alive = f => !f.dead, full = k => opt.nocd ? .35 : K[k].cd[k === 'R' ? rankR(r()) : r()], shrap = () => me.load !== 'slug', low = f => alive(f) && f.hp < f.max * K.R.under, ease = t => t * t * (3 - 2 * t);
+  const r = () => opt.rank, ad = () => K.ad[r()], alive = f => !f.dead, full = k => opt.nocd ? .35 : K[k].cd[k === 'R' ? rankR(r()) : r()], shrap = () => me.load !== 'slug', low = f => alive(f) && !f.mob && f.hp < f.max * K.R.under, ease = t => t * t * (3 - 2 * t);
   const own = kind => { const b = buildFoe(kind); b.g.visible = false; b.g.rotation.order = 'YXZ'; scene.add(b.g); return b; }, bombers = Array.from({ length: 8 }, () => ({ body: own('bomber'), on: false })), diggers = Array.from({ length: 3 }, () => own('digger')), arms = Array.from({ length: 26 }, () => ({ body: own('arm'), t: 9 })), bits = Array.from({ length: 13 }, (_, i) => own(i ? 'bone' : 'skull'));
   const shots = [], graves = [], slugG = new T.IcosahedronGeometry(1, 1).scale(.17, .17, .55), slugM = new T.MeshBasicMaterial({ color: '#ffe2b0' }), rayG = new T.IcosahedronGeometry(1, 1).scale(.2, .2, 2.4), rayM = new T.MeshBasicMaterial({ color: PALE });
 

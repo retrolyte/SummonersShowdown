@@ -6,7 +6,7 @@ const { sin, cos, max, min, hypot, atan2, PI, round, random, abs } = Math, JADE 
 export function createTempest({ me, foes, fx, scene, say, hurt, sound, opt, dist, mid, shake, hero, aimNow, done, toss }) {
   const r = () => opt.rank, ad = () => K.ad[r()], alive = f => !f.dead, full = k => opt.nocd ? .35 : K[k].cd[k === 'R' ? rankR(r()) : r()], shots = [], V = new T.Vector3(), Q = new T.Quaternion(), dir = new T.Vector3();
   // attacks a second. The cap holds unless the tempest is up
-  const raw = () => K.attackSpeed * (1 + K.haste[r()] + (opt.haste || 0) / 100 + (me.storm > 0 ? K.R.bonus : 0)), rate = () => me.storm > 0 ? raw() : min(K.cap, raw());
+  const raw = () => K.attackSpeed * (1 + K.haste[r()] + (opt.haste || 0) / 100 + me.gear.as + (me.storm > 0 ? K.R.bonus : 0)), rate = () => me.storm > 0 ? raw() : min(K.cap, raw());
   const point = s => { s.g.quaternion.setFromUnitVectors(DOWN, dir); s.g.rotateY(s.t * 14); };
   function fly(g, o) { scene.add(g); const s = { g, t: 0, scale: 1, color: JADE, ...o }; g.scale.setScalar(s.scale); shots.push(s); return s; }
   const land = s => { scene.remove(s.g); shots.splice(shots.indexOf(s), 1); };

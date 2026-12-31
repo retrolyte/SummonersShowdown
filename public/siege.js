@@ -20,24 +20,25 @@ STRUCTS.push({ id: STRUCTS.length, kind: 'gold', team: 2, x: 0, z: 0 });
 export const spawnAt = (team, n = 0) => [[0, -9, 9][n % 3], (team ? 1 : -1) * (HOME - 15 - (n % 3 ? 0 : 1.5))];
 
 export function createSiege() {
-  const list = STRUCTS.map(s => ({ ...s, ...RULES[s.kind], max: RULES[s.kind].hp, wait: 1, aim: 0, n: 0, angry: 0, asleep: s.kind === 'gold', seenHit: 99, by: new Map() })), gold = list.at(-1);
+  const list = STRUCTS.map(s => ({ ...s, ...RULES[s.kind], max: RULES[s.kind].hp, wait: 1, aim: 0, n: 0, asleep: s.kind === 'gold', seenHit: 99, struck: 99 })), gold = list.at(-1);
   const g = { list, clock: 0, wakes: RULES.goldFirst, bless: [0, 0], winner: -1, dealt: new Map() };
   const alive = s => s.hp > 0 && !s.asleep, of = (team, kind) => list.filter(s => s.team === team && s.kind === kind);
   g.standing = (team, kind) => of(team, kind).filter(alive).length;
   // how much of a hit gets through: guardians wait for a tower to fall, and titans hide behind their guardians
   g.open = s => !alive(s) ? 0 : s.kind === 'guardian' ? (g.standing(s.team, 'tower') < 2 ? 1 : 0) : s.kind === 'titan' ? 1 - RULES.guard * g.standing(s.team, 'guardian') : 1;
-  // v is after armor. Gives what it took off and anything that happened because of it
+  // v is after armor. by: { id, team }, with id 0 for minions. Gives what it took off and anything that happened because of it
   g.surge = () => 1 + max(0, g.clock - RULES.surge.from) / 60 * RULES.surge.more;
-  g.hurt = (id, v, by) => { const s = list[id], ev = []; if (!s || g.winner >= 0 || s.team === by.team || !(v > 0)) return { took: 0, ev }; const took = min(s.hp, min(v, RULES.hitCap) * g.open(s) * (s.team < 2 ? g.surge() : 1)); if (!took) return { took, ev }; s.hp -= took; s.seenHit = 0; s.foe = by.id; g.dealt.set(by.id, (g.dealt.get(by.id) || 0) + took);
+  g.hurt = (id, v, by) => { const s = list[id], ev = []; if (!s || g.winner >= 0 || s.team === by.team || !(v > 0)) return { took: 0, ev }; const took = min(s.hp, min(v, RULES.hitCap) * g.open(s) * (s.team < 2 ? g.surge() : 1)); if (!took) return { took, ev }; s.hp -= took; s.seenHit = 0; if (by.id) { s.struck = 0; s.foe = by.id; g.dealt.set(by.id, (g.dealt.get(by.id) || 0) + took); }
     if (s.hp <= .01) { s.hp = 0; ev.push({ e: 'down', s: id, team: by.team, by: by.id }); if (s.kind === 'titan') { g.winner = by.team; ev.push({ e: 'win', team: by.team }); } if (s.kind === 'gold') { s.asleep = true; g.wakes = g.clock + RULES.goldAgain; g.bless[by.team] = RULES.blessing.lasts; ev.push({ e: 'bless', team: by.team }); } } return { took, ev }; };
-  // units: [{ id, team, x, z, ok }]. ok: alive and can be seen and hit
+  // units: [{ id, team, x, z, ok, mob, hot }]. ok: alive and can be seen and hit. mob: a minion. hot: a champion who just hurt another champion
   g.tick = (dt, units) => { const ev = []; if (g.winner >= 0) return ev; g.clock += dt; for (const t of [0, 1]) g.bless[t] = max(0, g.bless[t] - dt);
     if (g.clock >= RULES.surge.from && g.clock - dt < RULES.surge.from) ev.push({ e: 'surge' }); if (gold.asleep && g.clock >= g.wakes) { gold.asleep = false; gold.hp = gold.max; gold.wait = 1.5; gold.seenHit = 99; ev.push({ e: 'wake' }); }
-    for (const s of list) { if (!alive(s)) continue; s.seenHit += dt; s.wait -= dt; const near = units.filter(u => u.ok && u.team !== s.team && hypot(u.x - s.x, u.z - s.z) < s.range);
+    for (const s of list) { if (!alive(s)) continue; s.seenHit += dt; s.struck += dt; s.wait -= dt; const near = units.filter(u => u.ok && u.team !== s.team && !(u.mob && s.kind === 'gold') && hypot(u.x - s.x, u.z - s.z) < s.range);
       if (s.kind === 'gold') { if (s.seenHit > s.calm || !near.length && s.seenHit > 3) { s.hp = min(s.max, s.hp + s.max * .12 * dt); continue; } } else if (s.kind === 'titan' && s.seenHit > 10) s.hp = min(s.max, s.hp + s.max * .02 * dt);
       if (!near.length) { s.aim = 0; s.n = 0; s.wait = max(s.wait, .35); continue; } if (s.wait > 0) continue; s.wait += s.every; if (s.wait < 0) s.wait = s.every;
       if (s.slam) { const t = near.find(u => u.id === s.foe && s.n % 2) || near[s.n % near.length]; s.n++; const own = s.n % 3 === 0; ev.push({ e: 'slam', s: s.id, x: own ? s.x : t.x, z: own ? s.z : t.z, r: own ? 14 : s.slam, v: s.dmg }); continue; }
-      let t = near.find(u => u.id === s.aim); if (!t) { t = near.sort((a, b) => hypot(a.x - s.x, a.z - s.z) - hypot(b.x - s.x, b.z - s.z))[0]; s.aim = t.id; s.n = 0; } ev.push({ e: 'shot', s: s.id, to: t.id, v: Math.round(s.dmg * min(s.most, 1 + s.ramp * s.n)) }); s.n++; }
+      // minions first, unless a champion here is hurting one of ours
+      let t = near.find(u => u.id === s.aim); const hot = near.find(u => u.hot); if (hot && t?.mob) t = null; if (!t) { t = hot || near.sort((a, b) => (b.mob ? 1 : 0) - (a.mob ? 1 : 0) || hypot(a.x - s.x, a.z - s.z) - hypot(b.x - s.x, b.z - s.z))[0]; s.aim = t.id; s.n = 0; } ev.push({ e: 'shot', s: s.id, to: t.id, v: Math.round(s.dmg * min(s.most, 1 + s.ramp * s.n)) }); s.n++; }
     return ev; };
   g.save = () => ({ c: Math.round(g.clock * 10) / 10, hp: list.map(s => s.asleep ? -1 : Math.ceil(s.hp)), w: Math.round(g.wakes), b: g.bless.map(b => Math.round(b * 10) / 10), win: g.winner });
   g.load = d => { g.clock = +d.c || 0; list.forEach((s, i) => { const v = +d.hp[i]; s.asleep = v < 0; s.hp = max(0, v || 0); }); g.wakes = +d.w || 0; g.bless = [+d.b[0] || 0, +d.b[1] || 0]; g.winner = d.win; };
