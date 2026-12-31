@@ -16,7 +16,7 @@ const TOWER = both([[61, 40]]), GUARD = both([[18, 80.5], [32.5, 95.5]]);
 export const HOME = 104, STRUCTS = [];
 for (const team of [0, 1]) { const s = team ? 1 : -1, add = (kind, [x, z]) => STRUCTS.push({ id: STRUCTS.length, kind, team, x, z: z * s }); add('titan', [0, HOME]); TOWER.forEach(p => add('tower', p)); GUARD.forEach(p => add('guardian', p)); }
 STRUCTS.push({ id: STRUCTS.length, kind: 'gold', team: 2, x: 0, z: 0 });
-export const spawnAt = (team, n = 0) => [[0, -9, 9][n % 3], (team ? 1 : -1) * (HOME - 11 - (n % 3 ? 0 : 1.5))];
+export const spawnAt = (team, n = 0) => [[0, -9, 9][n % 3], (team ? 1 : -1) * (HOME - 15 - (n % 3 ? 0 : 1.5))];
 
 export function createSiege() {
   const list = STRUCTS.map(s => ({ ...s, ...RULES[s.kind], max: RULES[s.kind].hp, wait: 1, aim: 0, n: 0, angry: 0, asleep: s.kind === 'gold', seenHit: 99, by: new Map() })), gold = list.at(-1);

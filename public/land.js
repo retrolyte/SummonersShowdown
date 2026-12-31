@@ -1,5 +1,5 @@
 // The shape of the map, as one drawing in numbers: lanes, jungle paths, bases, the pit and what blocks the way.
-// It is the same mirrored left to right and top to bottom. Blue is at the top, Red at the bottom.
+// It is the same mirrored left to right and top to bottom. Blue is at -z, Red at +z. The camera in game.js looks along the diagonal, so Blue shows bottom left and Red top right.
 import { STRUCTS, RULES, HOME } from './siege.js';
 export const W = 184, H = 260;
 const { abs, max, min, hypot, sin, cos } = Math;

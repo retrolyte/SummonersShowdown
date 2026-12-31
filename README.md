@@ -4,7 +4,7 @@ A top-down 3v3 arena game in the browser, with six original champions: Viper, Mi
 
 ## The match
 
-Blue starts at the top, Red at the bottom. Bring down the other team's titan to win.
+Blue starts at the bottom left, Red at the top right. Bring down the other team's titan to win.
 
 1. **Towers.** Two for each team, one in each lane. Their shots hit harder the longer you stay.
 2. **Guardians.** Four around each titan. They can't be hurt until one of their team's towers falls.
