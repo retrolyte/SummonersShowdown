@@ -50,12 +50,22 @@ Right-click moves or attacks. Q, W, E and R use abilities toward the pointer. A 
 | `public/world.js`, `titans.js`, `field.js` | How the map and the buildings look and act on screen |
 | `bots.js` | How bots think, move and use each champion |
 | `public/nav.js` | Walking, walls and sight, shared by the game and the bots |
+| `public/baked/` | Each champion's finished shapes, so nothing is built during a match. Made by `tools/bake.mjs` |
+| `public/champions.js` | Loads champions in the lobby and reuses them between matches |
 | `public/kit.js` | Every champion's numbers: damage, cooldowns, ranges |
 | `public/game.js` | Main loop, movement, combat, screen and lobby |
 | `public/net.js` | Online play |
 | `public/bog.js`, `coven.js`, `tempest.js`, `reaper.js`, `inferno.js` | Ability rules for Mire, Ember, Ivory, Crypt and Cinder. Viper's are in `game.js` |
 | `public/hero.js`, `frog.js`, `witch.js`, `ronin.js`, `gunner.js`, `magma.js` | Animation for each champion |
 | `public/vesper.js`, `mire/`, `ember/`, `ivory/`, `crypt/`, `cinder/` | The 3D models |
+
+## After changing a champion's model
+
+The game shows the finished shapes in `public/baked`, so a change to a model's code won't appear until you bake it again:
+
+    npm run bake
+
+Open the address it prints, wait for "All done", and commit the files. Animations, abilities and numbers don't need this.
 
 ## How online play works
 

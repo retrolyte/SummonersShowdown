@@ -12,14 +12,14 @@ import { createSiege, RULES } from './public/siege.js';
 import { createBot, BOT_NAMES } from './bots.js';
 
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), 'public');
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.jpg': 'image/jpeg', '.png': 'image/png', '.svg': 'image/svg+xml' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.jpg': 'image/jpeg', '.png': 'image/png', '.svg': 'image/svg+xml', '.bin': 'application/octet-stream' };
 export const CHAMPS = ['viper', 'mire', 'ember', 'ivory', 'crypt', 'cinder'];
-export const LIMITS = { players: 6, side: 3, rooms: 200, countdown: 5, away: 60, burst: 3500, perSec: 1600, bytes: 48 * 1024, perSecond: 260, backlog: 256 * 1024 };
+export const LIMITS = { players: 6, side: 3, rooms: 200, countdown: 5, away: 60, patience: 25, burst: 3500, perSec: 1600, bytes: 48 * 1024, perSecond: 260, backlog: 256 * 1024 };
 // what one player may say to the others. Everything else is dropped
 const RELAY = new Set(['s', 'a', 'fx', 'hit', 'st', 'toss', 'drag', 'heal', 'bond']), LOSSY = new Set(['s', 'fx']);
 
 const cache = new Map();
-async function file(path) { const info = await stat(path); if (!info.isFile()) throw new Error('not a file'); const old = cache.get(path); if (old && old.at === info.mtimeMs) return old; const body = await readFile(path), type = TYPES[extname(path)] || 'application/octet-stream', f = { at: info.mtimeMs, body, type, zip: /text|json|svg/.test(type) ? gzipSync(body) : null, tag: `"${info.size.toString(36)}-${Math.round(info.mtimeMs).toString(36)}"` }; cache.set(path, f); return f; }
+async function file(path) { const info = await stat(path); if (!info.isFile()) throw new Error('not a file'); const old = cache.get(path); if (old && old.at === info.mtimeMs) return old; const body = await readFile(path), type = TYPES[extname(path)] || 'application/octet-stream', f = { at: info.mtimeMs, body, type, zip: /text|json|svg|octet/.test(type) ? gzipSync(body) : null, tag: `"${info.size.toString(36)}-${Math.round(info.mtimeMs).toString(36)}"` }; cache.set(path, f); return f; }
 async function serve(req, res) {
   const url = new URL(req.url, 'http://x'); if (url.pathname === '/healthz') { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); return res.end('{"ok":true,"online":true}'); }
   if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405); return res.end(); }
@@ -28,7 +28,7 @@ async function serve(req, res) {
   } catch { res.writeHead(404, { 'content-type': 'text/plain' }); res.end('Not found'); } }
 
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ', STEP = 100;
-export function start(port = 0, host = '0.0.0.0', { countdown = LIMITS.countdown, away = LIMITS.away } = {}) {
+export function start(port = 0, host = '0.0.0.0', { countdown = LIMITS.countdown, away = LIMITS.away, patience = LIMITS.patience } = {}) {
   const http = createServer(serve), rooms = new Map(), wss = new WebSocketServer({ noServer: true, maxPayload: LIMITS.bytes, perMessageDeflate: false }); let next = 1;
   http.on('upgrade', (req, socket, head) => { // only our own page may connect
     let ok = req.url === '/ws'; try { if (req.headers.origin) ok &&= new URL(req.headers.origin).host === (req.headers['x-forwarded-host'] || req.headers.host); } catch { ok = false; } if (!ok) return socket.destroy(); wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws)); });
@@ -39,7 +39,9 @@ export function start(port = 0, host = '0.0.0.0', { countdown = LIMITS.countdown
   const refuse = (ws, code, why) => { ws.close(code, why); };
 
   // ---- a room, from lobby to match and back ----
-  const view = room => ({ t: 'room', code: room.code, open: room.open, skill: room.skill, phase: room.phase, left: room.phase === 'starting' ? Math.max(0, Math.ceil((room.at - Date.now()) / 1000)) : 0, players: [...room.players.values()].map(p => ({ id: p.id, name: p.name, champ: p.champ, team: p.team, ready: p.ready, gone: !here(p), bot: !!p.bot, k: p.k, d: p.d })) });
+  // changes whenever anyone comes, goes or picks someone else. A player who has everything ready sends it back
+  const stampOf = room => [...room.players.values()].map(p => p.id + p.champ).join();
+  const view = room => ({ t: 'room', code: room.code, stamp: stampOf(room), open: room.open, skill: room.skill, phase: room.phase, left: room.phase === 'starting' ? Math.max(0, Math.ceil((room.at - Date.now()) / 1000)) : 0, players: [...room.players.values()].map(p => ({ id: p.id, name: p.name, champ: p.champ, team: p.team, ready: p.ready, gone: !here(p), bot: !!p.bot, k: p.k, d: p.d })) });
   const tell = room => all(room, view(room));
   const make = (code, open) => { const room = { code, open, phase: 'lobby', players: new Map(), siege: null, at: 0, skill: 1 }; rooms.set(code, room); return room; };
   const fresh = () => { for (;;) { const c = Array.from(randomBytes(4), b => LETTERS[b % LETTERS.length]).join(''); if (!rooms.has(c)) return c; } };
@@ -57,7 +59,7 @@ export function start(port = 0, host = '0.0.0.0', { countdown = LIMITS.countdown
   const events = (room, ev) => { if (!ev.length) return; for (const p of room.players.values()) if (p.mind) for (const e of ev) p.mind.event(e); all(room, { t: 'ev', l: ev }); const win = ev.find(e => e.e === 'win'); if (win) finish(room, win.team); };
   // bots move twenty times a second
   let botLast = Date.now(); const beatBots = setInterval(() => { const now = Date.now(), dt = Math.min(.1, (now - botLast) / 1000); botLast = now; for (const room of rooms.values()) { if (room.phase !== 'play') continue; for (const p of [...room.players.values()]) { if (room.phase !== 'play') break; if (!p.mind || !room.players.has(p.id)) continue; try { p.mind.step(dt); } catch (e) { console.error('A bot stumbled:', e); wake(p); } } } }, 50);
-  const beatRooms = setInterval(() => { const now = Date.now(); for (const room of rooms.values()) { if (room.phase === 'starting') { const s = Math.ceil((room.at - now) / 1000); if (s <= 0) begin(room); else if (s !== room.said) { room.said = s; tell(room); } continue; } if (room.phase !== 'play') continue;
+  const beatRooms = setInterval(() => { const now = Date.now(); for (const room of rooms.values()) { if (room.phase === 'starting') { const s = Math.ceil((room.at - now) / 1000); if (s <= 0 && (now > room.at + patience * 1000 || people(room).every(p => p.loaded === stampOf(room)))) begin(room); else if (s >= 0 && s !== room.said) { room.said = s; tell(room); } continue; } if (room.phase !== 'play') continue;
     const dt = Math.min(.5, (now - room.last) / 1000), units = []; room.last = now; for (const p of room.players.values()) { p.budget = Math.min(LIMITS.burst, p.budget + LIMITS.perSec * dt); units.push({ id: p.id, team: p.team, x: p.x, z: p.z, ok: p.ok && here(p) }); } events(room, room.siege.tick(dt, units)); if (room.siege) all(room, { t: 'siege', d: room.siege.save() }); } }, STEP);
 
   function enter(ws, m) {
@@ -79,6 +81,7 @@ export function start(port = 0, host = '0.0.0.0', { countdown = LIMITS.countdown
     ready(p, m) { if (p.room.phase === 'play') return; p.ready = !!m.v; check(p.room); tell(p.room); },
     // anyone in the room may add bots: to one side, or to every empty seat
     bots(p, m) { const room = p.room; if (room.phase === 'play') return; if ([0, 1, 2].includes(m.skill)) room.skill = m.skill; if (m.add === 0 || m.add === 1) addBot(room, m.add); if (m.fill) for (const t of [0, 1]) while (side(room, t).length < LIMITS.side) addBot(room, t); const q = room.players.get(m.drop); if (q?.bot) room.players.delete(q.id); if (m.clear) for (const q of [...room.players.values()]) if (q.bot) room.players.delete(q.id); check(room); tell(room); },
+    loaded(p, m) { p.loaded = String(m.n).slice(0, 200); },
     leave(p) { const ws = p.ws; p.ws = null; drop(p); ws?.close(1000, 'Left'); },
     died(p, m) { const room = p.room, now = Date.now(); if (room.phase !== 'play' || now < p.deadTill) return; const wait = RULES.respawn(room.siege.clock); p.deadTill = now + wait * 900; p.ok = false; p.d++; const by = room.players.get(m.by); if (by && by.team !== p.team) by.k++; all(room, { t: 'kill', who: p.id, by: by && by.team !== p.team ? by.id : 0, from: Number.isInteger(m.from) ? m.from : -1, wait, score: [...room.players.values()].map(q => [q.id, q.k, q.d]) }); },
     // damage to a building: from someone alive and near enough, and no faster than a champion can deal it
@@ -89,7 +92,7 @@ export function start(port = 0, host = '0.0.0.0', { countdown = LIMITS.countdown
       if (me.ws !== ws) return; if (Object.hasOwn(ASK, m.t)) return ASK[m.t](me, m); const room = me.room; if (room.phase !== 'play' || !RELAY.has(m.t)) return; if (m.t === 's') { me.x = num(m.x); me.z = num(m.z); me.max = Math.max(1, num(m.max)); me.hp = Math.min(me.max, num(m.hp)); me.vx = Math.sin(num(m.yaw)) * num(m.v); me.vz = Math.cos(num(m.yaw)) * num(m.v); me.ok = !m.dead && !m.away && !(m.p && (m.p.hidden || m.p.sink > .5 || m.p.gone)); }
       m.from = me.id; if (m.to) { const q = room.players.get(m.to); if (q?.bot) { q.mind?.hear(m, me); return; } } const s = JSON.stringify(m), to = m.to ? [room.players.get(m.to)] : room.players.values(); for (const p of to) if (p && p !== me && p.ws && !(LOSSY.has(m.t) && p.ws.bufferedAmount > LIMITS.backlog)) send(p, s); });
     // a dropped player keeps their seat for a while: longer in a match than in the lobby
-    ws.on('close', () => { clearTimeout(late); if (!me || me.ws !== ws) return; me.ws = null; me.ok = false; const p = me, room = p.room; if (!room.players.has(p.id)) return; p.timer = setTimeout(() => drop(p), (room.phase === 'play' ? away : Math.min(away, 12)) * 1000); check(room); tell(room); }); });
+    ws.on('close', () => { clearTimeout(late); if (!me || me.ws !== ws) return; me.ws = null; me.ok = false; const p = me, room = p.room; if (!room.players.has(p.id)) return; p.timer = setTimeout(() => drop(p), (room.phase === 'play' ? away : Math.min(away, 12)) * 1000); p.timer.unref(); check(room); tell(room); }); });
   const beat = setInterval(() => { for (const ws of wss.clients) { if (!ws.alive) { ws.terminate(); continue; } ws.alive = false; ws.ping(); } }, 15000); beat.unref();
   return new Promise(done => http.listen(port, host, () => done({ port: http.address().port, rooms, stop: () => new Promise(r => { clearInterval(beat); clearInterval(beatRooms); clearInterval(beatBots); for (const r of rooms.values()) for (const p of r.players.values()) clearTimeout(p.timer); for (const ws of wss.clients) ws.terminate(); http.close(r); }) })));
 }

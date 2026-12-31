@@ -156,7 +156,7 @@ const BODY = [1, -1].flatMap(k => { const s = k > 0 ? 'L' : 'R', m = p => [k * p
 export class Model extends Figure {
   constructor(options) {
     super({ rig: RIG, pieces: PIECES, body: { bones: BONES }, soft, extra: made.extra, seed: 33, stuff: STUFF, follow: { padR: ['armR', .45] }, hang: ['pendant', ...['L', 'R'].flatMap(s => DRIPS.map(([k]) => k + s))], surfaces: createLook, ...options });
-    for (const { geometry: g } of this.m.tongue) { if (g.attributes.position.array.length !== lick.length) throw Error('the tongue was built with a different number of points'); g.attributes.position.copyArray(lick.map(v => v * this.size)); g.attributes.ao?.array.fill(1); g.computeBoundingBox(); g.computeBoundingSphere(); }
+    if (lick) for (const { geometry: g } of this.m.tongue) { /* a ready-made tongue (bakery.js) already has these points */ if (g.attributes.position.array.length !== lick.length) throw Error('the tongue was built with a different number of points'); g.attributes.position.copyArray(lick.map(v => v * this.size)); g.attributes.ao?.array.fill(1); g.computeBoundingBox(); g.computeBoundingSphere(); }
     hullInk(inkAll(this)); this.soft = createSoft(this, { spots: SPOTS, pieces: [] }); this.tongue = createTongue(this, TONGUE); this.settle();
     this.cloths = { skirt: createCloth(this, { joint: 'hips', pieces: ['skirt', 'under', 'tails'], at: skirtAt, cols: 25, rows: 9, keep: 260, body: BODY }) };
   }
